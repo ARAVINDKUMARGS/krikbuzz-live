@@ -1,8 +1,13 @@
 const express=require('express'),http=require('http'),crypto=require('crypto'),path=require('path');
 const {WebSocketServer}=require('ws');
 const app=express();app.use(express.json());app.use(express.static(__dirname));
-const users=new Map(),tokens=new Map(),balls=[],chat=[],preds=[],scores=new Map();
-let seq=0,runs=0,wkts=0,legal=0,overRuns=0;
+const fs=require('fs');const DB=path.join(__dirname,'data.json');
+let db={users:{},balls:[],chat:[],preds:[],scores:{}};
+try{db=JSON.parse(fs.readFileSync(DB))}catch(e){}
+const saveDb=()=>fs.writeFileSync(DB,JSON.stringify(db));
+const users=new Map(Object.entries(db.users)),tokens=new Map(),balls=db.balls,chat=db.chat,preds=db.preds,scores=new Map(Object.entries(db.scores));
+const persist=()=>{db.users=Object.fromEntries(users);db.scores=Object.fromEntries(scores);saveDb()};
+let seq=balls.length?balls[balls.length-1].seq:0,runs=0,wkts=0,legal=0,overRuns=0;
 const names=['Rohit','Gill','Kohli','Iyer','Rahul','Hardik','Jadeja','Axar','Kuldeep','Bumrah','Siraj'];
 let bat=[{name:names[0],runs:0,balls:0},{name:names[1],runs:0,balls:0}],striker=0,nextBat=2;
 const lines={0:'Dot ball, pressure builds.',1:'Worked away for a single.',2:'Placed in the gap, two runs.',3:'Great running, three runs.',4:'FOUR! Cracking boundary.',6:'SIX! Launched into the stands.',W:'WICKET! Huge breakthrough.'};
@@ -11,7 +16,7 @@ app.get('/api/health',(req,res)=>res.json({status:'ok'}));
 app.post('/api/auth/signup',(req,res)=>{const{email,password,name}=req.body||{};if(!email||!password)return res.status(400).json({error:'email,password required'});
  if(users.has(email))return res.status(409).json({error:'exists'});
  const user={id:crypto.randomUUID(),email,name:name||email.split('@')[0],role:email.startsWith('admin')?'admin':'fan'};
- users.set(email,{...user,password:crypto.createHash('sha256').update(password).digest('hex')});
+ users.set(email,{...user,password:crypto.createHash('sha256').update(password).digest('hex')});persist();
  const token=crypto.randomUUID();tokens.set(token,user);res.json({token,user})});
 app.post('/api/auth/login',(req,res)=>{const{email,password}=req.body||{};const u=users.get(email);
  if(!u||u.password!==crypto.createHash('sha256').update(password||'').digest('hex'))return res.status(401).json({error:'invalid credentials'});
@@ -21,7 +26,7 @@ app.get('/api/matches/:id/balls',(req,res)=>{const since=+req.query.since||0;res
 app.post('/api/matches/:id/predictions',auth,(req,res)=>{const{innings,over,bucket}=req.body||{};
  if(!['0-5','6-10','11+'].includes(bucket))return res.status(400).json({error:'bucket must be 0-5, 6-10 or 11+'});
  if(preds.some(p=>p.userId===req.user.id&&p.over===over))return res.status(409).json({error:'already predicted this over'});
- const p={userId:req.user.id,name:req.user.name,innings:innings||1,over,bucket,scored:false};preds.push(p);res.json({prediction:p})});
+ const p={userId:req.user.id,name:req.user.name,innings:innings||1,over,bucket,scored:false};preds.push(p);persist();res.json({prediction:p})});
 app.get('/api/matches/:id/leaderboard',(req,res)=>res.json({leaderboard:[...scores.entries()].map(([name,points])=>({name,points})).sort((a,b)=>b.points-a.points)}));
 const chatTimes=new Map();
 app.post('/api/matches/:id/chat',auth,(req,res)=>{const text=(req.body||{}).text||'';
@@ -29,7 +34,7 @@ app.post('/api/matches/:id/chat',auth,(req,res)=>{const text=(req.body||{}).text
  const now=Date.now(),arr=(chatTimes.get(req.user.id)||[]).filter(t=>now-t<10000);
  if(arr.length>=5)return res.status(429).json({error:'rate limit: 5 messages per 10 seconds'});
  arr.push(now);chatTimes.set(req.user.id,arr);
- const m={user:req.user.name,text,at:new Date().toISOString()};chat.push(m);broadcast({type:'chat',...m});res.json({message:m})});
+ const m={user:req.user.name,text,at:new Date().toISOString()};chat.push(m);persist();broadcast({type:'chat',...m});res.json({message:m})});
 app.post('/api/matches/:id/ask',(req,res)=>{const q=((req.body||{}).question||'').toLowerCase();let answer;
  const top=[...bat].sort((a,b)=>b.runs-a.runs)[0];
  if(q.includes('top scorer')||q.includes('highest'))answer=`${top.name} is top scorer with ${top.runs} runs off ${top.balls} balls.`;
@@ -55,7 +60,7 @@ function nextBall(){
    else bat[striker]={name:names[nextBat++],runs:0,balls:0};}
  else{runs+=o;overRuns+=o;bat[striker].runs+=o;commentary=`${bat[striker].name}: ${lines[o]}`;if(o%2)striker=1-striker;}
  const ball={type:'ball',seq:++seq,matchId:'demo',innings:1,over:Math.floor((legal-1)/6),ballInOver:(legal-1)%6+1,runs:o==='W'?0:o,wicket:o==='W',totalRuns:runs,totalWkts:wkts,overs:Math.floor(legal/6)+'.'+legal%6,runRate:legal?+(runs/(legal/6)).toFixed(2):0,batters:bat,commentary};
- balls.push(ball);if(balls.length>5000)balls.shift();broadcast(ball);
+ balls.push(ball);if(balls.length>5000)balls.shift();persist();broadcast(ball);
  if(legal%6===0){scoreOver(ball.over,overRuns);overRuns=0;striker=1-striker;}
  return ball;
 }
