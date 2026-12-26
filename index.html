@@ -84,3 +84,13 @@ function toggleSim(){S.running=!S.running;render()}
 function resetMatch(){S={runs:0,wkts:0,balls:0,over:[],feed:['New demo match started 🏏'],chat:S.chat,points:S.points,prediction:null,running:true};bat=[{n:names[0],r:0,b:0},{n:names[1],r:0,b:0}];striker=0;nextBat=2;render()}
 render();setInterval(ball,2500);
 </script></body></html>
+<script>
+// Full-stack integration: connect to backend API + WebSocket when served by Node server
+(async()=>{try{const h=await(await fetch('/api/health')).json();if(h.status!=='ok')return;
+ let seq=0;const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws?matchId=demo&since=0');
+ ws.onmessage=e=>{const b=JSON.parse(e.data);if(b.type!=='ball')return;seq=b.seq;
+  document.getElementById('score').textContent=`IND ${b.totalRuns}/${b.totalWkts}`;
+  document.getElementById('meta').textContent=`Overs ${b.overs} · CRR ${b.runRate} · Match ID: demo · seq ${b.seq}`;
+  document.getElementById('commentary').textContent='🎙️ '+b.commentary;};
+}catch(e){}})();
+</script>
