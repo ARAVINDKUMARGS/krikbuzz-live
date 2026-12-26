@@ -1,0 +1,86 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Krikbuzz Live — Live Cricket Match Centre</title>
+<style>
+*{box-sizing:border-box;font-family:system-ui,Segoe UI,Roboto,sans-serif}body{margin:0;background:#071a12;color:#eafff2}
+header{background:linear-gradient(90deg,#065f46,#059669);padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0}
+h1{margin:0;font-size:22px}.live{background:#dc2626;padding:3px 10px;border-radius:99px;font-size:12px;animation:p 1s infinite}@keyframes p{50%{opacity:.5}}
+main{max-width:1100px;margin:auto;padding:14px;display:grid;grid-template-columns:1fr;gap:14px}@media(min-width:850px){main{grid-template-columns:1.4fr 1fr}}
+.card{background:#0b2a1c;border:1px solid #14532d;border-radius:16px;padding:16px}
+.score{font-size:42px;font-weight:800}.teams{display:flex;justify-content:space-between;font-size:18px}
+.ball{display:inline-flex;width:34px;height:34px;border-radius:50%;background:#14532d;align-items:center;justify-content:center;margin:3px;font-weight:700}
+.ball.four{background:#2563eb}.ball.six{background:#7c3aed}.ball.wkt{background:#dc2626}
+button{background:#059669;color:#fff;border:0;padding:10px 14px;border-radius:10px;cursor:pointer;font-weight:700}
+button.alt{background:#14532d}input,select{padding:10px;border-radius:10px;border:1px solid #14532d;background:#071a12;color:#fff;width:100%}
+.feed{max-height:320px;overflow:auto}.feed div{padding:8px;border-bottom:1px solid #14532d}
+.row{display:flex;gap:8px}.row>*{flex:1}.muted{color:#a7f3d0;font-size:13px}
+table{width:100%;border-collapse:collapse}td,th{padding:7px;text-align:left;border-bottom:1px solid #14532d}
+</style></head><body>
+<header><h1>🏏 Krikbuzz Live</h1><span class="live">● LIVE demo</span></header>
+<main>
+<section class="card">
+<div class="teams"><span>🇮🇳 India</span><span>vs</span><span>Australia 🇦🇺</span></div>
+<div class="score" id="score">0/0</div>
+<div id="meta" class="muted">Overs 0.0 · CRR 0 · Target —</div>
+<div id="batters"></div>
+<h3>This over</h3><div id="over"></div>
+<h3>Win predictor (AI)</h3><div id="winbar" style="background:#14532d;border-radius:99px;overflow:hidden"><div id="winfill" style="background:#22c55e;height:22px;width:50%;text-align:center;font-size:13px">IND 50%</div></div>
+<p id="commentary"></p>
+<div class="row"><button onclick="toggleSim()" id="simBtn">Pause simulator</button><button class="alt" onclick="resetMatch()">Reset match</button></div>
+<p class="muted">Ball simulator: 1 ball every 2.5s, loops forever. State saved locally — refresh/network drop catches up instantly.</p>
+</section>
+<section class="card"><h3>Ball-by-ball feed</h3><div class="feed" id="feed"></div></section>
+<section class="card"><h3>🎯 Predict next ball</h3>
+<div class="row"><select id="pred"><option value="0">Dot</option><option value="1">1 run</option><option value="2">2 runs</option><option value="4">Four</option><option value="6">Six</option><option value="W">Wicket</option></select><button onclick="predict()">Predict</button></div>
+<p id="predMsg" class="muted">Correct = 10 pts, Four/Six/Wicket = 25 pts</p>
+<h3>Leaderboard</h3><table id="board"></table></section>
+<section class="card"><h3>💬 Fan chat</h3><div class="feed" id="chat"></div>
+<div class="row"><input id="chatIn" placeholder="Cheer your team..."><button onclick="sendChat()">Send</button></div>
+<h3>🤖 Ask the match</h3><div class="row"><input id="askIn" placeholder="Who is winning? What is CRR?"><button onclick="ask()">Ask</button></div><p id="askOut"></p></section>
+</main>
+<script>
+let S=JSON.parse(localStorage.getItem('krik')||'null')||{runs:0,wkts:0,balls:0,over:[],feed:[],chat:[{u:'FanZone',m:'Welcome to Krikbuzz Live! 🏏'}],points:0,prediction:null,running:true};
+const names=['Rohit','Gill','Kohli','Iyer','Rahul','Hardik','Jadeja','Axar','Kuldeep','Bumrah','Siraj'];
+let bat=[{n:names[0],r:0,b:0},{n:names[1],r:0,b:0}],striker=0,nextBat=2;
+const outcomes=[0,0,1,1,1,1,2,2,3,4,4,6,'W'];
+const lines={0:'Dot ball! Pressure builds.',1:'Worked away for a single.',2:'Placed in the gap, two runs.',3:'Great running, three!',4:'FOUR! Cracking shot to the boundary!',6:'SIX! Launched into the stands!',W:'WICKET! Huge breakthrough!'};
+function save(){localStorage.setItem('krik',JSON.stringify(S))}
+function render(){
+ const ov=Math.floor(S.balls/6)+'.'+(S.balls%6),crr=S.balls?(S.runs/(S.balls/6)).toFixed(2):0;
+ score.textContent=`IND ${S.runs}/${S.wkts}`;meta.textContent=`Overs ${ov} · CRR ${crr} · Match ID: demo`;
+ batters.innerHTML=bat.map((b,i)=>`<div>${b.n}${i===striker?' *':''} — ${b.r} (${b.b})</div>`).join('');
+ over.innerHTML=S.over.map(x=>`<span class="ball ${x==4?'four':x==6?'six':x=='W'?'wkt':''}">${x}</span>`).join('')||'<span class="muted">New over</span>';
+ const wp=Math.max(5,Math.min(95,Math.round(50+(S.runs-S.balls)*0.8-S.wkts*6)));
+ winfill.style.width=wp+'%';winfill.textContent=`IND ${wp}%`;
+ feed.innerHTML=S.feed.slice(0,40).map(f=>`<div>${f}</div>`).join('');
+ chat.innerHTML=S.chat.slice(-30).map(c=>`<div><b>${c.u}:</b> ${c.m}</div>`).join('');
+ const rows=[['You',S.points],['CricketFan07',120],['DhoniMSD',95],['KingKohli',80]].sort((a,b)=>b[1]-a[1]);
+ board.innerHTML='<tr><th>Fan</th><th>Points</th></tr>'+rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('');
+ simBtn.textContent=S.running?'Pause simulator':'Resume simulator';save();
+}
+function ball(){
+ if(!S.running)return;
+ const o=outcomes[Math.floor(Math.random()*outcomes.length)];
+ S.balls++;bat[striker].b++;
+ if(o==='W'){S.wkts++;S.feed.unshift(`<b>${Math.floor((S.balls-1)/6)}.${(S.balls-1)%6+1}</b> ${bat[striker].n} OUT! ${lines.W}`);
+   if(S.wkts>=10||S.balls>=120){S.feed.unshift('🏆 Innings complete! Simulator loops — new match starting.');setTimeout(resetMatch,3000);}
+   else bat[striker]={n:names[nextBat++],r:0,b:0};
+ }else{S.runs+=o;bat[striker].r+=o;S.feed.unshift(`<b>${Math.floor((S.balls-1)/6)}.${(S.balls-1)%6+1}</b> ${bat[striker].n}: ${lines[o]}`);
+   if(o%2===1)striker=1-striker;}
+ S.over.push(o);
+ if(S.prediction!==null){const ok=String(o)===S.prediction;const pts=ok?([4,6,'W'].includes(o)?25:10):0;S.points+=pts;predMsg.textContent=ok?`✅ Correct! +${pts} pts (total ${S.points})`:`❌ It was ${o}. Total ${S.points} pts`;S.prediction=null;}
+ commentary.textContent='🎙️ AI Commentary: '+lines[o];
+ if(S.balls%6===0){S.over=[];striker=1-striker;}
+ render();
+}
+function predict(){S.prediction=pred.value;predMsg.textContent='Prediction locked: '+pred.options[pred.selectedIndex].text;save()}
+function sendChat(){const m=chatIn.value.trim();if(!m)return;if(/abuse|spam|betting/i.test(m)){alert('Moderated: keep it friendly');return}S.chat.push({u:'You',m});chatIn.value='';render()}
+function ask(){const q=askIn.value.toLowerCase();const crr=S.balls?(S.runs/(S.balls/6)).toFixed(2):0;
+ askOut.textContent=q.includes('win')?`India ${S.runs}/${S.wkts} — win predictor shown above.`:
+ q.includes('crr')||q.includes('run rate')?`Current run rate is ${crr}.`:
+ q.includes('score')?`India are ${S.runs}/${S.wkts} after ${Math.floor(S.balls/6)}.${S.balls%6} overs.`:
+ q.includes('bat')?`${bat[0].n} ${bat[0].r}(${bat[0].b}), ${bat[1].n} ${bat[1].r}(${bat[1].b}).`:
+ 'Ask me about score, run rate, batters or who is winning.'}
+function toggleSim(){S.running=!S.running;render()}
+function resetMatch(){S={runs:0,wkts:0,balls:0,over:[],feed:['New demo match started 🏏'],chat:S.chat,points:S.points,prediction:null,running:true};bat=[{n:names[0],r:0,b:0},{n:names[1],r:0,b:0}];striker=0;nextBat=2;render()}
+render();setInterval(ball,2500);
+</script></body></html>
